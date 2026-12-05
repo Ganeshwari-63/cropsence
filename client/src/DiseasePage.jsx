@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLanguage } from './locales/LanguageContext.jsx'
-import { featureText, photoPreviewText } from './locales/featureText.js'
+import { featureText, inappropriatePlantPhotoText, photoPreviewText } from './locales/featureText.js'
 
 function makeSmallJpeg(file) {
   return new Promise((resolve, reject) => {
@@ -139,6 +139,11 @@ export default function DiseasePage() {
       const responseData = await response.json().catch(() => null)
 
       if (!response.ok) {
+        if (response.status === 422 && responseData?.code === 'INAPPROPRIATE_PHOTO') {
+          setFile(null)
+          setError(inappropriatePlantPhotoText[language] || inappropriatePlantPhotoText.en)
+          return
+        }
         setError(responseData?.error || t.serviceError)
         return
       }

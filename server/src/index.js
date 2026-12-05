@@ -296,6 +296,15 @@ const resultSchema = {
   ],
 }
 
+const plantPhotoGateSchema = {
+  type: 'OBJECT',
+  properties: {
+    subject: { type: 'STRING', enum: ['plant', 'not_plant', 'uncertain'] },
+    confidence: { type: 'NUMBER' },
+  },
+  required: ['subject', 'confidence'],
+}
+
 app.post('/api/transcribe-crop', rateLimit({ scope: 'transcribe-crop', limit: 12, windowMs: 60_000 }), async (request, response) => {
   const apiKey = process.env.GEMINI_API_KEY
   if (!apiKey) {
@@ -415,6 +424,63 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
 
   try {
     const responseLanguages = { en: 'English', hi: 'Hindi (हिन्दी)', kn: 'Kannada (ಕನ್ನಡ)', ta: 'Tamil (தமிழ்)', te: 'Telugu (తెలుగు)', ml: 'Malayalam (മലയാളം)', bn: 'Bengali (বাংলা)', mr: 'Marathi (मराठी)', pa: 'Punjabi (ਪੰਜਾਬੀ)' }
+    const photoGateResponse = await fetch(apiUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{
+          role: 'user',
+          parts: [
+            { inlineData: { mimeType, data: image } },
+            {
+              text: 'Classify this photo for a crop health checker. Return subject="plant" only if a real plant or a clear plant part (leaf, stem, flower, fruit, root, or whole plant) is visibly identifiable in a photograph. Return "not_plant" for unrelated objects, people, animals, screenshots, text, drawings, illustrations, logos, or scenes without a clearly identifiable plant. Return "uncertain" for blurry, dark, distant, obscured, ambiguous, or otherwise unclear photos. Do not guess from context. Confidence is 0 to 1; use a low value when unsure.',
+            },
+          ],
+        }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: plantPhotoGateSchema,
+          maxOutputTokens: 60,
+          temperature: 0,
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    })
+    const photoGateData = await photoGateResponse.json().catch(() => ({}))
+
+    if (!photoGateResponse.ok) {
+      if (photoGateResponse.status === 429) {
+        return response.status(429).json({ error: 'The photo check request limit was reached. Wait a while and try again.' })
+      }
+      if ([401, 403].includes(photoGateResponse.status)) {
+        return response.status(502).json({ error: 'Gemini did not accept the key. Check GEMINI_API_KEY in server/.env.' })
+      }
+      console.error('Plant photo check failed:', photoGateResponse.status, photoGateData.error?.message || 'No details returned')
+      return response.status(502).json({ error: 'The photo could not be checked. Please try again.' })
+    }
+
+    const photoGateText = photoGateData.candidates?.[0]?.content?.parts
+      ?.map((part) => part.text || '')
+      .join('')
+      .trim() || ''
+    let photoGate
+    try {
+      photoGate = JSON.parse(photoGateText)
+    } catch {
+      return response.status(502).json({ error: 'The photo could not be checked. Please try again with a clear plant photo.' })
+    }
+    const photoConfidence = Number(photoGate.confidence)
+    if (
+      photoGate.subject !== 'plant' ||
+      !Number.isFinite(photoConfidence) ||
+      photoConfidence < 0.85
+    ) {
+      return response.status(422).json({ code: 'INAPPROPRIATE_PHOTO' })
+    }
+
     const geminiResponse = await fetch(apiUrl, {
       method: 'POST',
       headers: {
