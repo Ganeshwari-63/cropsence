@@ -136,7 +136,13 @@ export default function DiseasePage() {
         }),
       })
 
-      const responseData = await response.json().catch(() => null)
+      const responseBody = await response.text()
+      let responseData = null
+      try {
+        responseData = responseBody ? JSON.parse(responseBody) : null
+      } catch {
+        // Keep the HTTP status below so a proxy or server HTML error is actionable.
+      }
 
       if (!response.ok) {
         if (response.status === 422 && responseData?.code === 'INAPPROPRIATE_PHOTO') {
@@ -144,7 +150,12 @@ export default function DiseasePage() {
           setError(inappropriatePlantPhotoText[language] || inappropriatePlantPhotoText.en)
           return
         }
-        setError(responseData?.error || t.serviceError)
+        setError(responseData?.error || `The analysis server returned HTTP ${response.status} without a readable error. Check the server terminal output.`)
+        return
+      }
+
+      if (!responseData) {
+        setError('The analysis server returned an unreadable response. Check the server terminal output.')
         return
       }
 

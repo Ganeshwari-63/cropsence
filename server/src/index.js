@@ -251,6 +251,8 @@ app.get('/api/pincode/:code', async (request, response) => {
 const resultSchema = {
   type: 'OBJECT',
   properties: {
+    image_subject: { type: 'STRING', enum: ['plant', 'not_plant', 'uncertain'] },
+    image_subject_confidence: { type: 'NUMBER' },
     crop: { type: 'STRING' },
     crop_confidence: { type: 'NUMBER' },
     status: {
@@ -279,6 +281,8 @@ const resultSchema = {
     when_to_call_expert: { type: 'STRING' },
   },
   required: [
+    'image_subject',
+    'image_subject_confidence',
     'crop',
     'crop_confidence',
     'status',
@@ -294,15 +298,6 @@ const resultSchema = {
     'simple_advice',
     'when_to_call_expert',
   ],
-}
-
-const plantPhotoGateSchema = {
-  type: 'OBJECT',
-  properties: {
-    subject: { type: 'STRING', enum: ['plant', 'not_plant', 'uncertain'] },
-    confidence: { type: 'NUMBER' },
-  },
-  required: ['subject', 'confidence'],
 }
 
 app.post('/api/transcribe-crop', rateLimit({ scope: 'transcribe-crop', limit: 12, windowMs: 60_000 }), async (request, response) => {
@@ -424,63 +419,6 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
 
   try {
     const responseLanguages = { en: 'English', hi: 'Hindi (हिन्दी)', kn: 'Kannada (ಕನ್ನಡ)', ta: 'Tamil (தமிழ்)', te: 'Telugu (తెలుగు)', ml: 'Malayalam (മലയാളം)', bn: 'Bengali (বাংলা)', mr: 'Marathi (मराठी)', pa: 'Punjabi (ਪੰਜਾਬੀ)' }
-    const photoGateResponse = await fetch(apiUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{
-          role: 'user',
-          parts: [
-            { inlineData: { mimeType, data: image } },
-            {
-              text: 'Classify this photo for a crop health checker. Return subject="plant" only if a real plant or a clear plant part (leaf, stem, flower, fruit, root, or whole plant) is visibly identifiable in a photograph. Return "not_plant" for unrelated objects, people, animals, screenshots, text, drawings, illustrations, logos, or scenes without a clearly identifiable plant. Return "uncertain" for blurry, dark, distant, obscured, ambiguous, or otherwise unclear photos. Do not guess from context. Confidence is 0 to 1; use a low value when unsure.',
-            },
-          ],
-        }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: plantPhotoGateSchema,
-          maxOutputTokens: 60,
-          temperature: 0,
-        },
-      }),
-      signal: AbortSignal.timeout(20_000),
-    })
-    const photoGateData = await photoGateResponse.json().catch(() => ({}))
-
-    if (!photoGateResponse.ok) {
-      if (photoGateResponse.status === 429) {
-        return response.status(429).json({ error: 'The photo check request limit was reached. Wait a while and try again.' })
-      }
-      if ([401, 403].includes(photoGateResponse.status)) {
-        return response.status(502).json({ error: 'Gemini did not accept the key. Check GEMINI_API_KEY in server/.env.' })
-      }
-      console.error('Plant photo check failed:', photoGateResponse.status, photoGateData.error?.message || 'No details returned')
-      return response.status(502).json({ error: 'The photo could not be checked. Please try again.' })
-    }
-
-    const photoGateText = photoGateData.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text || '')
-      .join('')
-      .trim() || ''
-    let photoGate
-    try {
-      photoGate = JSON.parse(photoGateText)
-    } catch {
-      return response.status(502).json({ error: 'The photo could not be checked. Please try again with a clear plant photo.' })
-    }
-    const photoConfidence = Number(photoGate.confidence)
-    if (
-      photoGate.subject !== 'plant' ||
-      !Number.isFinite(photoConfidence) ||
-      photoConfidence < 0.85
-    ) {
-      return response.status(422).json({ code: 'INAPPROPRIATE_PHOTO' })
-    }
-
     const geminiResponse = await fetch(apiUrl, {
       method: 'POST',
       headers: {
@@ -493,10 +431,11 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
             {
               text:
                 `You are a cautious plant health assistant for Indian farmers. Respond entirely in ${responseLanguages[language] || 'English'}, using its native script, including crop and disease names, symptoms, advice, and the expert note. ` +
-                'Assess the single provided photo. Identify the crop from visible plant features, not a leaf shape that several crops share; otherwise return "Unknown crop" and crop_confidence 0. Give crop identification confidence and diagnosis confidence separately from 0 to 1; overall diagnosis confidence must not exceed the weaker identification. Use high confidence only when the crop is clearly recognizable and multiple specific signs support the same diagnosis. Name a disease or stress only when visible evidence supports it; otherwise say the cause is uncertain. ' +
+                'First classify the photo. Set image_subject to "plant" only when a real plant or plant part (leaf, stem, flower, fruit, root, or whole plant) is clearly identifiable in a photograph. Use "not_plant" for unrelated objects, people, animals, screenshots, text, drawings, illustrations, or logos. Use "uncertain" for blurry, dark, distant, obscured, ambiguous, or otherwise unclear photos. Do not guess from context. Set image_subject_confidence from 0 to 1. ' +
+                'Then assess the single photo. Identify the crop from visible plant features, not a leaf shape that several crops share; otherwise return "Unknown crop" and crop_confidence 0. Give crop identification confidence and diagnosis confidence separately from 0 to 1; overall diagnosis confidence must not exceed the weaker identification. Use high confidence only when the crop is clearly recognizable and multiple specific signs support the same diagnosis. Name a disease or stress only when visible evidence supports it; otherwise say the cause is uncertain. ' +
                 'Describe visible symptoms and up to three plausible causes. Estimate damage_percent for the visible leaf area in the photo. Estimate whole_plant_damage_percent as the proportion of visible foliage affected only if the entire plant is clearly shown in this photo. If no whole plant is visible, or framing/occlusion prevents a useful estimate, set whole_plant_damage_reliable false and whole_plant_damage_percent 0. ' +
                 'Assess severity as low, moderate, severe, or unknown. Severe means extensive lesions, widespread yellowing/wilting, major tissue loss, or rapid apparent decline. If status is healthy, state that no clear disease signs are visible and give 3 to 5 useful crop-specific prevention and care actions to maintain health and reduce disease risk. If disease or stress is likely, give practical low-risk actions for the observed issue and what changes to monitor. Do not give unsupported chemical recommendations, pesticide names, or doses. State when to contact an agriculture expert; prompt expert review is required for severe damage, unidentified crop or cause, low confidence, or fast spread. ' +
-                'If no crop leaf is visible, set crop to "Unknown crop", crop_confidence and confidence to 0, status to unclear, and severity to unknown. Respond entirely in the requested language and native script.',
+                'If image_subject is not "plant" or its confidence is below 0.85, do not diagnose: set crop to "Unknown crop", crop_confidence and confidence to 0, status to unclear, and severity to unknown. If no crop leaf is visible, use the same diagnosis fallback while retaining image_subject="plant" when a clear plant part is visible. Respond entirely in the requested language and native script.',
             },
           ],
         },
@@ -511,7 +450,7 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
                 },
               },
               {
-                text: 'Identify the crop. Describe visible signs and likely causes, estimate leaf and whole-plant foliage damage where visible, give care/prevention steps for a healthy plant or practical actions for a problem, and state when an expert should be contacted.',
+                text: 'Classify whether this is a clear plant photo, then identify the crop if possible. Describe visible signs and likely causes, estimate leaf and whole-plant foliage damage where visible, give care/prevention steps for a healthy plant or practical actions for a problem, and state when an expert should be contacted.',
               },
             ],
           },
@@ -548,8 +487,14 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
         })
       }
 
+      if (geminiResponse.status === 400) {
+        return response.status(502).json({
+          error: 'Gemini rejected the analysis request (HTTP 400). Check the server terminal for details.',
+        })
+      }
+
       return response.status(502).json({
-        error: 'Gemini could not check this photo. Please try again.',
+        error: `Gemini could not check this photo (HTTP ${geminiResponse.status}). Check the server terminal for details.`,
       })
     }
 
@@ -567,6 +512,14 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
     }
 
     const result = JSON.parse(answerText)
+    const imageSubjectConfidence = Number(result.image_subject_confidence)
+    if (
+      result.image_subject !== 'plant' ||
+      !Number.isFinite(imageSubjectConfidence) ||
+      imageSubjectConfidence < 0.85
+    ) {
+      return response.status(422).json({ code: 'INAPPROPRIATE_PHOTO' })
+    }
     const allowedStatuses = ['healthy', 'possibly_diseased', 'unclear']
     const status = allowedStatuses.includes(result.status)
       ? result.status
