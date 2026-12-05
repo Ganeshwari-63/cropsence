@@ -13,6 +13,7 @@ export const supportedLanguages = [
 export const translations = {
   en: {
     navLabel: 'Main navigation',
+    back: 'Back',
     chooseLanguage: 'Choose language',
     home: 'Home',
     features: 'Features',
@@ -54,6 +55,7 @@ export const translations = {
 
   hi: {
     navLabel: 'मुख्य नेविगेशन',
+    back: 'वापस जाएँ',
     chooseLanguage: 'भाषा चुनें',
     home: 'होम',
     features: 'सुविधाएँ',
@@ -95,6 +97,7 @@ export const translations = {
 
   kn: {
     navLabel: 'ಮುಖ್ಯ ನ್ಯಾವಿಗೇಶನ್',
+    back: 'ಹಿಂದೆ ಹೋಗಿ',
     chooseLanguage: 'ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ',
     home: 'ಮುಖಪುಟ',
     features: 'ವೈಶಿಷ್ಟ್ಯಗಳು',
@@ -136,6 +139,7 @@ export const translations = {
 
   ta: {
     navLabel: 'முதன்மை வழிசெலுத்தல்',
+    back: 'பின்னால் செல்லவும்',
     chooseLanguage: 'மொழியைத் தேர்ந்தெடுக்கவும்',
     home: 'முகப்பு',
     features: 'அம்சங்கள்',
@@ -177,6 +181,7 @@ export const translations = {
 
   te: {
     navLabel: 'ప్రధాన నావిగేషన్',
+    back: 'వెనక్కి వెళ్లండి',
     chooseLanguage: 'భాషను ఎంచుకోండి',
     home: 'హోమ్',
     features: 'విశేషాలు',
@@ -218,6 +223,7 @@ export const translations = {
 
   ml: {
     navLabel: 'പ്രധാന നാവിഗേഷൻ',
+    back: 'തിരികെ പോകുക',
     chooseLanguage: 'ഭാഷ തിരഞ്ഞെടുക്കുക',
     home: 'ഹോം',
     features: 'സവിശേഷതകൾ',
@@ -259,6 +265,7 @@ export const translations = {
 
   bn: {
     navLabel: 'প্রধান নেভিগেশন',
+    back: 'ফিরে যান',
     chooseLanguage: 'ভাষা বেছে নিন',
     home: 'হোম',
     features: 'বৈশিষ্ট্য',
@@ -300,6 +307,7 @@ export const translations = {
 
   mr: {
     navLabel: 'मुख्य नेव्हिगेशन',
+    back: 'मागे जा',
     chooseLanguage: 'भाषा निवडा',
     home: 'मुख्यपृष्ठ',
     features: 'वैशिष्ट्ये',
@@ -341,6 +349,7 @@ export const translations = {
 
   pa: {
     navLabel: 'ਮੁੱਖ ਰਾਹ-ਨੇਵੀਗੇਸ਼ਨ',
+    back: 'ਪਿੱਛੇ ਜਾਓ',
     chooseLanguage: 'ਭਾਸ਼ਾ ਚੁਣੋ',
     home: 'ਮੁੱਖ ਪੰਨਾ',
     features: 'ਖਾਸੀਅਤਾਂ',

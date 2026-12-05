@@ -4,6 +4,7 @@ import {
   Link,
   Route,
   Routes,
+  useNavigate,
   useLocation,
 } from 'react-router-dom'
 import WeatherPage from './WeatherPage.jsx'
@@ -168,7 +169,7 @@ function Header() {
 
   return (
     <header className="site-header">
-      <Link className="brand" to="/" aria-label={`CropSense · ${t('home')}`}>
+      <div className="brand" aria-label="CropSense">
         <picture className="brand-art" aria-hidden="true">
           <source media="(max-width: 680px)" srcSet="/cropsense-mark.png?v=1" />
           <img src="/cropsense-logo.png?v=1" alt="" />
@@ -177,7 +178,7 @@ function Header() {
           <strong>CropSense</strong>
           <small>{t('tagline')}</small>
         </span>
-      </Link>
+      </div>
 
       <nav className="main-nav" aria-label={t('navLabel')}>
         <Link to="/">{t('home')}</Link>
@@ -231,14 +232,14 @@ function HomePage() {
         <div className="hero-video-shade" aria-hidden="true" />
 
         <div className="hero-content">
-          <p className="date-line">
-            {t(getGreetingKey(now.getHours()))} <span aria-hidden="true">·</span> {dateText}
-          </p>
-
           <p className="season-label">
             <span className="season-dot" aria-hidden="true" />
             {t(getSeasonKey(now))}
             {language === 'en' ? ' season' : ''}
+            <span aria-hidden="true">·</span>
+            {t(getGreetingKey(now.getHours()))}
+            <span aria-hidden="true">·</span>
+            {dateText}
           </p>
 
           <h1>{t('heroTitle')}</h1>
@@ -372,8 +373,8 @@ function NotFoundPage() {
 function AppContent() {
   const { t } = useLanguage()
   const location = useLocation()
+  const navigate = useNavigate()
   const isHomePage = location.pathname === '/'
-  const isFeaturePicker = location.pathname === '/features'
 
   return (
     <>
@@ -392,10 +393,16 @@ function AppContent() {
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
 
-      {!isHomePage && !isFeaturePicker && (
+      {!isHomePage && (
         <footer className="site-footer">
           <p>CropSense · {t('tagline')}</p>
           <p>{t('disclaimer')}</p>
+          <button className="back-button" type="button" onClick={() => {
+            if (window.history.state?.idx > 0) navigate(-1)
+            else navigate(location.pathname === '/features' ? '/' : '/features')
+          }}>
+            <span aria-hidden="true">←</span> {t('back')}
+          </button>
         </footer>
       )}
     </>

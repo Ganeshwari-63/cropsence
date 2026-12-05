@@ -228,6 +228,7 @@ export default function CropPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [locating, setLocating] = useState(false)
+  const [locationConsentOpen, setLocationConsentOpen] = useState(false)
   const [weatherRefreshing, setWeatherRefreshing] = useState(false)
   const [weatherRefreshKey, setWeatherRefreshKey] = useState(0)
   const placeKey = place ? `${place.latitude},${place.longitude}` : ''
@@ -303,11 +304,19 @@ export default function CropPage() {
   }, [place, placeKey, language, weatherRefreshKey])
 
   const recommendations = useMemo(() => {
-    if (!soil) return []
-    return crops.filter((crop) =>
-      crop.seasons.includes(season) && crop.soils.includes(soil)
-    )
-  }, [season, soil])
+    const mean = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null
+    const rainfall = recentRain == null && nextFiveDayRain == null
+      ? null
+      : (recentRain || 0) / 30 * 90 + (nextFiveDayRain || 0)
+    return crops.map((crop) => {
+      const seasonFit = crop.seasons.includes(season) ? 100 : 45
+      const temperatureFit = temperature == null ? null : Math.max(0, 100 - Math.max(crop.minTemp - temperature, temperature - crop.maxTemp, 0) * 8)
+      const rainFit = rainfall == null ? null : Math.max(0, 100 - Math.max(crop.minRain - rainfall, rainfall - crop.maxRain, 0) * 0.35)
+      const soilFit = !soil ? null : crop.soils.includes(soil) ? 100 : 25
+      const components = [seasonFit, temperatureFit, rainFit, soilFit].filter((value) => value != null)
+      return { ...crop, score: Math.round(mean(components)), seasonFit, temperatureFit, rainFit, soilFit }
+    }).sort((a, b) => b.score - a.score)
+  }, [season, soil, temperature, recentRain, nextFiveDayRain])
 
   async function handleSearch(event) {
     event.preventDefault()
@@ -330,6 +339,7 @@ export default function CropPage() {
   }
 
   function useMyLocation() {
+    setLocationConsentOpen(false)
     setError('')
     if (!navigator.geolocation) return setError(t.geoUnavailable)
     setLocating(true)
@@ -365,7 +375,7 @@ export default function CropPage() {
             ? formatLocationLabel(place)
             : t.searchHint}
         </p>
-        <button className="secondary-button" type="button" onClick={useMyLocation} disabled={locating}>
+        <button className="secondary-button" type="button" onClick={() => setLocationConsentOpen(true)} disabled={locating}>
           {locating ? t.locating : t.useLocation}
         </button>
 
@@ -394,6 +404,19 @@ export default function CropPage() {
 
         {error && <p className="error-message">{error}</p>}
       </section>
+
+      {locationConsentOpen && (
+        <div className="location-consent-backdrop">
+          <section className="location-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="location-consent-title" aria-describedby="location-consent-description">
+            <h2 id="location-consent-title">Can CropSense use your location?</h2>
+            <p id="location-consent-description">Your location helps show local weather and crop matches. If you choose Yes, your browser may ask you to allow location access.</p>
+            <div className="location-consent-actions">
+              <button className="secondary-button" type="button" onClick={() => setLocationConsentOpen(false)}>No</button>
+              <button className="primary-button" type="button" onClick={useMyLocation}>Yes, use my location</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {place && (
         <>
@@ -458,7 +481,7 @@ export default function CropPage() {
 
           <section className="crop-results">
             <h2>{live.candidates} {place.name}</h2>
-            <p className="crop-context-note">{soil ? live.method : live.selectSoil}</p>
+            <p className="crop-context-note">{soil ? live.method : 'Soil is unknown, so it is not guessed or scored. The screening score uses season and available local weather only; it is not a probability or yield forecast.'}</p>
             {recommendations.length > 0 ? (
               <div className="crop-grid">
                 {recommendations.map((crop) => (
@@ -467,17 +490,16 @@ export default function CropPage() {
                       {crop.icon}
                     </span>
 
-                    <div>
+                    <div className="crop-score-content">
                       <h3>{localeNames[crops.findIndex((item) => item.name === crop.name)]}</h3>
+                      <p className="crop-score">{crop.score}% screening match</p>
+                      <div className="crop-score-bar" role="img" aria-label={`${crop.score}% screening match`}><span style={{ width: `${crop.score}%` }} /></div>
+                      <p className="crop-score-detail">Season {crop.seasonFit}%{crop.temperatureFit != null ? ` · temperature ${Math.round(crop.temperatureFit)}%` : ''}{crop.rainFit != null ? ` · rainfall ${Math.round(crop.rainFit)}%` : ''}{crop.soilFit != null ? ` · soil ${crop.soilFit}%` : ''}</p>
                     </div>
                   </article>
                 ))}
               </div>
-            ) : soil ? (
-              <p className="crop-context-note" role="status">
-                {live.noCandidates}
-              </p>
-            ) : null}
+            ) : <p className="crop-context-note" role="status">Weather or crop data is still loading. Recommendations will appear as soon as available.</p>}
 
             <aside className="crop-official-advisory">
               <h3>{live.advisoryHeading}</h3>

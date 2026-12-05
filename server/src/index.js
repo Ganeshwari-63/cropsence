@@ -252,13 +252,23 @@ const resultSchema = {
   type: 'OBJECT',
   properties: {
     crop: { type: 'STRING' },
+    crop_confidence: { type: 'NUMBER' },
     status: {
       type: 'STRING',
       enum: ['healthy', 'possibly_diseased', 'unclear'],
     },
     disease_name: { type: 'STRING' },
     confidence: { type: 'NUMBER' },
+    severity: { type: 'STRING', enum: ['low', 'moderate', 'severe', 'unknown'] },
+    damage_percent: { type: 'NUMBER' },
+    damage_estimate_reliable: { type: 'BOOLEAN' },
+    whole_plant_damage_percent: { type: 'NUMBER' },
+    whole_plant_damage_reliable: { type: 'BOOLEAN' },
     symptoms_seen: {
+      type: 'ARRAY',
+      items: { type: 'STRING' },
+    },
+    likely_causes: {
       type: 'ARRAY',
       items: { type: 'STRING' },
     },
@@ -270,10 +280,17 @@ const resultSchema = {
   },
   required: [
     'crop',
+    'crop_confidence',
     'status',
     'disease_name',
     'confidence',
+    'severity',
+    'damage_percent',
+    'damage_estimate_reliable',
+    'whole_plant_damage_percent',
+    'whole_plant_damage_reliable',
     'symptoms_seen',
+    'likely_causes',
     'simple_advice',
     'when_to_call_expert',
   ],
@@ -410,10 +427,10 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
             {
               text:
                 `You are a cautious plant health assistant for Indian farmers. Respond entirely in ${responseLanguages[language] || 'English'}, using its native script, including crop and disease names, symptoms, advice, and the expert note. ` +
-                'Use simple language. Never claim certainty. If the photo does ' +
-                'not clearly show a crop leaf, set status to unclear. Confidence ' +
-                'must be a number from 0 to 1. Give practical, safe first steps. ' +
-                'Do not recommend pesticides or chemical doses.',
+                'Assess the single provided photo. Identify the crop from visible plant features, not a leaf shape that several crops share; otherwise return "Unknown crop" and crop_confidence 0. Give crop identification confidence and diagnosis confidence separately from 0 to 1; overall diagnosis confidence must not exceed the weaker identification. Use high confidence only when the crop is clearly recognizable and multiple specific signs support the same diagnosis. Name a disease or stress only when visible evidence supports it; otherwise say the cause is uncertain. ' +
+                'Describe visible symptoms and up to three plausible causes. Estimate damage_percent for the visible leaf area in the photo. Estimate whole_plant_damage_percent as the proportion of visible foliage affected only if the entire plant is clearly shown in this photo. If no whole plant is visible, or framing/occlusion prevents a useful estimate, set whole_plant_damage_reliable false and whole_plant_damage_percent 0. ' +
+                'Assess severity as low, moderate, severe, or unknown. Severe means extensive lesions, widespread yellowing/wilting, major tissue loss, or rapid apparent decline. If status is healthy, state that no clear disease signs are visible and give 3 to 5 useful crop-specific prevention and care actions to maintain health and reduce disease risk. If disease or stress is likely, give practical low-risk actions for the observed issue and what changes to monitor. Do not give unsupported chemical recommendations, pesticide names, or doses. State when to contact an agriculture expert; prompt expert review is required for severe damage, unidentified crop or cause, low confidence, or fast spread. ' +
+                'If no crop leaf is visible, set crop to "Unknown crop", crop_confidence and confidence to 0, status to unclear, and severity to unknown. Respond entirely in the requested language and native script.',
             },
           ],
         },
@@ -428,7 +445,7 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
                 },
               },
               {
-                text: 'Give a careful first check of this crop leaf.',
+                text: 'Identify the crop. Describe visible signs and likely causes, estimate leaf and whole-plant foliage damage where visible, give care/prevention steps for a healthy plant or practical actions for a problem, and state when an expert should be contacted.',
               },
             ],
           },
@@ -436,7 +453,7 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema: resultSchema,
-          maxOutputTokens: 900,
+          maxOutputTokens: 1300,
           temperature: 0.2,
         },
       }),
@@ -491,11 +508,24 @@ app.post('/api/analyze-leaf', rateLimit({ scope: 'analyze-leaf', limit: 8, windo
 
     response.json({
       crop: String(result.crop || ''),
+      crop_confidence: Math.max(0, Math.min(1, Number(result.crop_confidence) || 0)),
       status,
+      severity: ['low', 'moderate', 'severe', 'unknown'].includes(result.severity) ? result.severity : 'unknown',
+      damage_percent: Number.isFinite(Number(result.damage_percent))
+        ? Math.max(0, Math.min(100, Number(result.damage_percent)))
+        : 0,
+      damage_estimate_reliable: result.damage_estimate_reliable === true,
+      whole_plant_damage_percent: Number.isFinite(Number(result.whole_plant_damage_percent))
+        ? Math.max(0, Math.min(100, Number(result.whole_plant_damage_percent)))
+        : 0,
+      whole_plant_damage_reliable: result.whole_plant_damage_reliable === true,
       disease_name: String(result.disease_name || ''),
       confidence: Math.max(0, Math.min(1, Number(result.confidence) || 0)),
       symptoms_seen: Array.isArray(result.symptoms_seen)
         ? result.symptoms_seen.map(String).slice(0, 8)
+        : [],
+      likely_causes: Array.isArray(result.likely_causes)
+        ? result.likely_causes.map(String).slice(0, 5)
         : [],
       simple_advice: Array.isArray(result.simple_advice)
         ? result.simple_advice.map(String).slice(0, 8)

@@ -74,6 +74,14 @@ export default function DiseasePage() {
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const expertReferral = result && (
+    result.status === 'unclear' ||
+    result.severity === 'severe' ||
+    result.severity === 'unknown' ||
+    result.confidence < 0.8 ||
+    result.crop_confidence < 0.8 ||
+    !result.crop || result.crop.toLowerCase() === 'unknown crop'
+  )
 
   useEffect(() => {
     return () => {
@@ -131,14 +139,16 @@ export default function DiseasePage() {
       const responseData = await response.json().catch(() => null)
 
       if (!response.ok) {
-        throw new Error(t.serviceError)
+        setError(responseData?.error || t.serviceError)
+        return
       }
 
       setResult(responseData)
-    } catch {
-      setError(
-          t.photoError
-      )
+    } catch (analysisError) {
+      const message = analysisError instanceof Error ? analysisError.message : ''
+      setError(message === 'Failed to fetch'
+        ? 'Cannot reach the leaf-check server. Start the server and try again.'
+        : message || t.photoError)
     } finally {
       setLoading(false)
     }
@@ -149,7 +159,7 @@ export default function DiseasePage() {
       <section className="disease-heading">
         <p className="section-label">{t.diseaseTitle}</p>
         <h1>{t.diseaseTitle}</h1>
-        <p>{t.diseaseIntro}</p>
+        <p>Take or choose a clear photo of the affected plant. Include the whole plant in the frame for an overall damage estimate.</p>
       </section>
 
       <section className="photo-card">
@@ -196,7 +206,7 @@ export default function DiseasePage() {
           onClick={analyzePhoto}
           disabled={!file || loading}
         >
-          {loading ? t.analyzing : t.analyze}
+          {loading ? t.analyzing : language === 'en' ? 'Analyze photo' : t.analyze}
         </button>
 
         {error && (
@@ -210,16 +220,33 @@ export default function DiseasePage() {
             className={`analysis-result ${result.status || 'unclear'}`}
             aria-live="polite"
           >
-            <p className="section-label">{t.firstResult}</p>
+            <p className="section-label">Plant health report</p>
             <h2>{result.disease_name || t.noDisease}</h2>
             <p>
               {t.crop}: {result.crop || t.notIdentified} · {t.status}:{' '}
               {t[result.status || 'unclear'] || t.unclear}
             </p>
+            <p><strong>Crop identification confidence:</strong> {Math.round((result.crop_confidence || 0) * 100)}%</p>
+            <p><strong>Severity:</strong> {result.severity || 'unknown'}</p>
+            <p>
+              <strong>Estimated leaf damage:</strong>{' '}
+              {result.damage_estimate_reliable
+                ? `about ${Math.round(result.damage_percent || 0)}%`
+                : 'could not be estimated reliably from this photo'}
+            </p>
+            <p>
+              <strong>Estimated whole-plant damage:</strong>{' '}
+              {result.whole_plant_damage_reliable
+                ? `about ${Math.round(result.whole_plant_damage_percent || 0)}%`
+                : 'not visible clearly enough in this photo'}
+              {!result.whole_plant_damage_reliable && (
+                <> Frame the entire plant in the photo for this estimate.</>
+              )}
+            </p>
 
             {typeof result.confidence === 'number' && (
               <p>
-                {t.confidence}: {Math.round(result.confidence * 100)}%
+                <strong>Diagnosis confidence estimate:</strong> {Math.round(result.confidence * 100)}%
               </p>
             )}
 
@@ -229,6 +256,17 @@ export default function DiseasePage() {
                 <ul>
                   {result.symptoms_seen.map((symptom) => (
                     <li key={symptom}>{symptom}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            {result.likely_causes?.length > 0 && (
+              <>
+                <h3>Possible causes</h3>
+                <ul>
+                  {result.likely_causes.map((cause) => (
+                    <li key={cause}>{cause}</li>
                   ))}
                 </ul>
               </>
@@ -245,13 +283,18 @@ export default function DiseasePage() {
               </>
             )}
 
+            <h3>When to contact an expert</h3>
             <p>{result.when_to_call_expert || t.expert}</p>
+
+            {expertReferral && (
+              <aside className="disease-expert-referral" role="alert">
+                <h3>{t.expertReview || 'Please contact an agriculture expert'}</h3>
+                <p>{t.expertReviewNote || 'The crop or diagnosis is uncertain, confidence is below 80%, or the damage is severe. Ask your local agriculture officer or Krishi Vigyan Kendra to inspect the plant before treatment.'}</p>
+              </aside>
+            )}
           </section>
         )}
 
-        <p className="disease-notice">
-          {t.notice}
-        </p>
       </section>
     </main>
   )

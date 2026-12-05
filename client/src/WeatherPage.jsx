@@ -38,6 +38,7 @@ export default function WeatherPage() {
   const [weatherResult, setWeatherResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [locationConsentOpen, setLocationConsentOpen] = useState(false)
   const [currentCrop, setCurrentCrop] = useState('')
   const [otherCrop, setOtherCrop] = useState('')
   const cropOptions = ['Rice', 'Wheat', 'Maize', 'Cotton', 'Sugarcane', 'Groundnut', 'Soybean', 'Ragi', 'Jowar', 'Tur', 'Gram', 'Mustard', 'Potato', 'Tomato', 'Onion', 'Okra', 'Brinjal', 'Chilli', 'Banana', 'Mango', 'Papaya']
@@ -90,6 +91,7 @@ export default function WeatherPage() {
   }
 
   function useMyLocation() {
+    setLocationConsentOpen(false)
     setError('')
 
     if (!navigator.geolocation) {
@@ -208,7 +210,7 @@ export default function WeatherPage() {
         <button
           className="secondary-button"
           type="button"
-          onClick={useMyLocation}
+          onClick={() => setLocationConsentOpen(true)}
           disabled={loading}
         >
           {text.useMyLocation}
@@ -239,6 +241,19 @@ export default function WeatherPage() {
 
         {error && <p className="error-message">{error}</p>}
       </section>
+
+      {locationConsentOpen && (
+        <div className="location-consent-backdrop">
+          <section className="location-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="weather-location-consent-title" aria-describedby="weather-location-consent-description">
+            <h2 id="weather-location-consent-title">{text.locationConsentTitle}</h2>
+            <p id="weather-location-consent-description">{text.locationConsentDescription}</p>
+            <div className="location-consent-actions">
+              <button className="secondary-button" type="button" onClick={() => setLocationConsentOpen(false)}>{text.locationConsentNo}</button>
+              <button className="primary-button" type="button" onClick={useMyLocation}>{text.locationConsentYes}</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {!place && (
         <section className="weather-empty">
